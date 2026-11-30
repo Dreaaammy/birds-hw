@@ -1,6 +1,10 @@
 # Сегментация птиц
 
-U-Net с энкодером ResNet‑18. Лучший средний IoU на полном `val` — **0,90301**. [Веса](https://github.com/Dreaaammy/birds-hw/releases/download/v1.2/best.pt) · [Конфигурация](configs/c_color_25ep.yaml) · [Отчёт](report.md) · [Ответы](answers.md)
+U-Net с энкодером ResNet‑18. Лучший средний IoU на полном `val` составил **0,90301**.\
+[Веса](https://github.com/Dreaaammy/birds-hw/releases/download/v1.2/best.pt)\
+[Конфигурация](configs/c_color_25ep.yaml)\
+[Отчёт](report.md)\
+[Ответы](answers.md)
 
 ## Установка
 
@@ -14,7 +18,7 @@ mkdir -p weights
 curl -fL --retry 2 https://github.com/Dreaaammy/birds-hw/releases/download/v1.2/best.pt -o weights/best.pt
 ```
 
-SHA-256 весов — `6fc65a17ef96546abde31d8fedf5e5e0bffaf150138ed4a16173b3906ddd14ae`.
+SHA-256 весов равен `6fc65a17ef96546abde31d8fedf5e5e0bffaf150138ed4a16173b3906ddd14ae`.
 
 ## Маски для новой папки
 
@@ -28,7 +32,7 @@ python predict.py --weights weights/best.pt --images test/images --output predic
 
 ## Проверка на val
 
-Скачайте архив из условия задания и положите его в корень проекта под именем `data.zip`. Ожидаемый результат на 1 406 изображениях — **IoU 0,90301**.
+Скачайте архив из условия задания и положите его в корень проекта под именем `data.zip`. На 1 406 изображениях ожидается средний IoU **0,90301**.
 
 ```bash
 python -m zipfile -e data.zip .
@@ -36,11 +40,13 @@ python predict.py --weights weights/best.pt --images data/val/images --output pr
 python evaluate.py --predictions predictions/val --gt data/val/gt
 ```
 
-По умолчанию пиксель `gt ≥ 128` считается птицей. Для проверки других трактовок полутонов добавьте к команде оценки `--gt-threshold 1` или `--gt-threshold 255`. [Влияние порога](report.md#данные-и-модель)
+По умолчанию пиксель `gt ≥ 128` считается птицей. Для проверки других трактовок полутонов добавьте к команде оценки `--gt-threshold 1` или `--gt-threshold 255`.\
+[Влияние порога](report.md#данные-и-модель)
 
 ## Сравнение скорости
 
-Команда сравнивает обычный и ускоренный режимы на полном `val`. Для GPU Apple замените `cpu` на `mps`. [Замеры и границы таймера](report.md#скорость-инференса)
+Команда сравнивает обычный и ускоренный режимы на полном `val`. Для GPU Apple замените `cpu` на `mps`.\
+[Замеры и границы таймера](report.md#скорость-инференса)
 
 ```bash
 OMP_NUM_THREADS=6 python benchmark.py --weights weights/best.pt --split data/val --device cpu
