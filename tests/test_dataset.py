@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from dataset import BirdDataset, IMAGENET, binary_mask, read_mask
+from dataset import IMAGENET, BirdDataset, binary_mask, read_mask, read_rgb
 
 
 class DatasetTest(unittest.TestCase):
@@ -48,7 +48,8 @@ class DatasetTest(unittest.TestCase):
         torch.testing.assert_close(same_mask, mask)
 
         val = BirdDataset(self.root, size=3)
-        torch.testing.assert_close(BirdDataset(self.root, size=3, color_jitter=0.2)[0][0], val[0][0])
+        val_with_jitter = BirdDataset(self.root, size=3, color_jitter=0.2)
+        torch.testing.assert_close(val_with_jitter[0][0], val[0][0])
 
     def test_missing_pair(self):
         (self.root / "gt/b/bird.1.png").unlink()
@@ -61,3 +62,29 @@ class DatasetTest(unittest.TestCase):
         mask = read_mask(path)
         self.assertEqual(mask.getpixel((3, 0)), 256)
         torch.testing.assert_close(binary_mask(mask), torch.tensor([[[False, True, True, True]]]))
+
+    def test_16bit_photo_preserves_grays(self):
+        path = self.root / "photo.png"
+        pixels = np.array([[0, 256, 32768, 65535]], dtype=np.uint16)
+        Image.fromarray(pixels).save(path)
+        rgb = np.asarray(read_rgb(path))
+        for channel in range(3):
+            np.testing.assert_array_equal(rgb[:, :, channel], [[0, 1, 128, 255]])
+
+    def test_duplicate_key_with_different_extension(self):
+        Image.new("RGB", (2, 2)).save(self.root / "images/a/bird.1.jpg")
+        with self.assertRaisesRegex(ValueError, "Два файла"):
+            BirdDataset(self.root, size=3)
+
+    def test_hidden_photo_and_macos_metadata(self):
+        Image.new("L", (2, 2)).save(self.root / "images/a/._real.png")
+        Image.new("L", (2, 2)).save(self.root / "gt/a/._real.png")
+        (self.root / "images/a/._metadata.jpg").write_bytes(bytes.fromhex("00 05 16 07"))
+        self.assertEqual(len(BirdDataset(self.root, size=3)), 4)
+
+    def test_palette_mask_uses_first_decoded_channel(self):
+        path = self.root / "palette.png"
+        mask = Image.frombytes("P", (2, 1), bytes([0, 1]))
+        mask.putpalette([0, 255, 255, 255, 0, 0])
+        mask.save(path)
+        self.assertEqual(binary_mask(read_mask(path)).tolist(), [[[False, True]]])

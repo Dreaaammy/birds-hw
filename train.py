@@ -1,5 +1,6 @@
 import argparse
 import csv
+import math
 import random
 from datetime import datetime
 from pathlib import Path
@@ -43,7 +44,7 @@ def validate(model, loader, device):
     iou_sum = 0.0
     for images, masks in loader:
         logits = model(images.to(device)).cpu()
-        for logit, mask in zip(logits, masks):
+        for logit, mask in zip(logits, masks, strict=True):
             prediction = predict_mask(logit, mask.shape[-2:])
             iou_sum += image_iou(prediction, mask)
     return iou_sum / len(loader.dataset)
@@ -62,6 +63,10 @@ def make_loaders(data_root, cfg):
 
 
 def make_optimizer(model, cfg):
+    for key in ("encoder_lr", "decoder_lr", "weight_decay"):
+        value = cfg[key]
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{key} должен быть конечным неотрицательным числом")
     decoder_params = [p for name, p in model.named_parameters() if not name.startswith("encoder.")]
     return torch.optim.AdamW([
         {"params": model.encoder.parameters(), "lr": cfg["encoder_lr"]},
@@ -76,7 +81,39 @@ def save_best(run_dir, model, cfg, epoch, iou):
     tmp.replace(run_dir / "best.pt")
 
 
+def training_config(cfg):
+    integers = {"size": 1, "batch_size": 1, "epochs": 1, "workers": 0}
+    required = integers.keys() | {
+        "seed", "pretrained", "flip_prob", "encoder_lr", "decoder_lr", "weight_decay",
+    }
+    optional = {"loss", "color_jitter"}
+    if not isinstance(cfg, dict):
+        raise ValueError("Конфиг должен быть словарём YAML")
+    missing, unknown = required - cfg.keys(), cfg.keys() - required - optional
+    if missing or unknown:
+        raise ValueError(f"Пропущенные параметры: {sorted(missing)}. "
+                         f"Неизвестные: {sorted(map(str, unknown))}")
+    cfg = cfg.copy()
+    cfg.setdefault("loss", "bce")
+    cfg.setdefault("color_jitter", 0.0)
+    for key, minimum in integers.items():
+        if type(cfg[key]) is not int or cfg[key] < minimum:
+            raise ValueError(f"{key} должен быть целым числом от {minimum}")
+    if type(cfg["seed"]) is not int:
+        raise ValueError("seed должен быть целым числом")
+    if type(cfg["pretrained"]) is not bool:
+        raise ValueError("pretrained должен быть true или false")
+    if cfg["loss"] not in ("bce", "bce_dice"):
+        raise ValueError("loss должен быть bce или bce_dice")
+    for key in ("flip_prob", "color_jitter"):
+        value = cfg[key]
+        if type(value) not in (int, float) or not 0 <= value <= 1:
+            raise ValueError(f"{key} должен быть от 0 до 1")
+    return cfg
+
+
 def train(cfg, data_root, run_dir, device):
+    cfg = training_config(cfg)
     torch.manual_seed(cfg["seed"])
     random.seed(cfg["seed"])
     torch.backends.cudnn.deterministic = True
@@ -86,10 +123,11 @@ def train(cfg, data_root, run_dir, device):
     model = UNet(pretrained=cfg["pretrained"]).to(device)
     optimizer = make_optimizer(model, cfg)
     losses = {"bce": F.binary_cross_entropy_with_logits, "bce_dice": bce_dice}
-    criterion = losses[cfg.get("loss", "bce")]
+    criterion = losses[cfg["loss"]]
     run_dir.mkdir(parents=True)
     (run_dir / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-    print(f"{run_dir} | {device} | train={len(train_loader.dataset)} val={len(val_loader.dataset)}", flush=True)
+    counts = f"train={len(train_loader.dataset)} val={len(val_loader.dataset)}"
+    print(f"{run_dir} | {device} | {counts}", flush=True)
     best_iou = -float("inf")
     with (run_dir / "history.csv").open("w", newline="") as f:
         writer = csv.writer(f)
@@ -115,7 +153,8 @@ def main():
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    train(cfg, args.data_root, args.runs_dir / f"{args.config.stem}-{stamp}", select_device(args.device))
+    run_dir = args.runs_dir / f"{args.config.stem}-{stamp}"
+    train(cfg, args.data_root, run_dir, select_device(args.device))
 
 
 if __name__ == "__main__":

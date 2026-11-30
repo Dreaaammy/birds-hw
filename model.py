@@ -35,6 +35,7 @@ class UNet(nn.Module):
         weights = ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
         self.encoder = resnet18(weights=weights)
         self.encoder.fc = nn.Identity()
+        # Ширины карт ResNet-18 в порядке от layer4 к выходу первой свёртки.
         self.up4 = UpBlock(512, 256)
         self.up3 = UpBlock(256, 128)
         self.up2 = UpBlock(128, 64)
@@ -53,4 +54,5 @@ class UNet(nn.Module):
         x = self.up3(x, x2)
         x = self.up2(x, x1)
         x = self.up1(x, stem)
-        return F.interpolate(self.head(x), size=image.shape[-2:], mode="bilinear", align_corners=False)
+        logits = self.head(x)
+        return F.interpolate(logits, size=image.shape[-2:], mode="bilinear", align_corners=False)

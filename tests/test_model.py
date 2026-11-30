@@ -5,7 +5,7 @@ import torch
 
 from metrics import image_iou, predict_mask
 from model import UNet
-from train import bce_dice, validate
+from train import bce_dice, training_config, validate
 
 
 class ModelTest(unittest.TestCase):
@@ -42,3 +42,20 @@ class ModelTest(unittest.TestCase):
         samples = [(logits, b), (logits, empty), (-torch.ones_like(logits), empty)]
         loader = torch.utils.data.DataLoader(samples, batch_size=2)
         self.assertAlmostEqual(validate(torch.nn.Identity(), loader, "cpu"), (1 / 3 + 0 + 1) / 3)
+
+    def test_invalid_training_config(self):
+        cfg = dict(seed=42, size=32, batch_size=2, epochs=1, workers=0, pretrained=False,
+                   flip_prob=0.5, encoder_lr=1e-4, decoder_lr=1e-3, weight_decay=0)
+        self.assertEqual(training_config(cfg), cfg | {"loss": "bce", "color_jitter": 0.0})
+        for change, error in [({"epochs": 0}, "epochs"), ({"colour_jitter": 0.2}, "colour_jitter"),
+                              ({"flip_prob": 2}, "flip_prob"), ({"loss": "dice"}, "loss")]:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, error):
+                training_config(cfg | change)
+
+    def test_threshold_before_or_after_resize(self):
+        logit = torch.tensor([[[-0.1, 10.0]]])
+        normal = predict_mask(logit, (1, 3))
+        early = predict_mask(logit, (1, 3), threshold_first=True)
+        self.assertEqual(normal.tolist(), [[[False, True, True]]])
+        self.assertEqual(early.tolist(), [[[False, False, True]]])
+        self.assertTrue(predict_mask(torch.zeros(1, 1, 1), (1, 1)).item())

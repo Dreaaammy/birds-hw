@@ -24,11 +24,11 @@ SHA-256 весов — `141c925ca90a420c6d7fb17190e1ca63d3a050893eb9a21c1fc4eb92
 python predict.py --weights weights/best.pt --images test/images --output predictions/test
 ```
 
-Флаг `--fast` включает ускорение. Устройство выбирается автоматически, доступны `--device cpu`, `--device mps` и `--device cuda`.
+Флаг `--fast` включает ускорение. Автовыбор проверяет CUDA, затем MPS, затем использует CPU. Для явного выбора передайте `--device cuda`, `--device mps` или `--device cpu`.
 
 ## Проверка на val
 
-Скачайте [архив задания](https://drive.google.com/file/d/10f1H2T-5W-BiqabHHtlZ4ASs19TZmg8R/view) в корень проекта. Оценка читает предсказания из PNG. Ожидаемый результат на 1 406 изображениях — **0,89614**.
+Сохраните архив задания в корень проекта под именем `data.zip`. Ожидаемый средний IoU по 1 406 сохранённым PNG — **0,89614**. [Скачать архив](https://drive.google.com/file/d/10f1H2T-5W-BiqabHHtlZ4ASs19TZmg8R/view)
 
 ```bash
 python -m zipfile -e data.zip .
@@ -36,22 +36,36 @@ python predict.py --weights weights/best.pt --images data/val/images --output pr
 python evaluate.py --predictions predictions/val --gt data/val/gt
 ```
 
+По умолчанию пиксель `gt ≥ 128` считается птицей. Для проверки других трактовок полутонов добавьте к команде оценки `--gt-threshold 1` или `--gt-threshold 255`. [Влияние порога](report.md#данные-и-модель)
+
 ## Сравнение скорости
 
 Команда сравнивает обычный и ускоренный режимы на полном `val`. Для GPU Apple замените `cpu` на `mps`. [Замеры и границы таймера](report.md#скорость-инференса)
 
 ```bash
-python benchmark.py --weights weights/best.pt --split data/val --device cpu
+OMP_NUM_THREADS=6 python benchmark.py --weights weights/best.pt --split data/val --device cpu
 ```
 
 ## Обучение и графики
 
-Для каждого запуска создаётся каталог с `config.yaml`, `history.csv` и лучшим по IoU чекпоинтом `best.pt`. В Colab укажите в `--runs-dir` папку на Google Drive. При первом обучении torchvision скачает веса ImageNet.
+Каждый запуск сохраняет `config.yaml`, `history.csv` и лучший по IoU чекпоинт `best.pt`. При первом обучении torchvision скачает веса ImageNet. В Colab в первой строке команд обучения укажите `runs_root=/content/drive/MyDrive/birds-hw/runs`. Тогда чекпоинты и логи сохранятся на Drive.
+
+Для обучения победителя выполните команды в одной оболочке.
 
 ```bash
-python train.py --config configs/c_color_9ep.yaml --data-root data --runs-dir runs/experiments
-python plot.py results/a_bce.csv results/b_dice.csv results/c_color_9ep.csv --output results/curves.png
-python -m unittest discover -s tests -v
+runs_root=runs
+mkdir -p "$runs_root"
+run_dir=$(mktemp -d "$runs_root/reproduce.XXXXXX")
+python train.py --config configs/c_color_9ep.yaml --data-root data --runs-dir "$run_dir"
 ```
 
-Для трёхэпоховых запусков используйте `a_bce.yaml`, `b_dice.yaml` и `c_color.yaml` из каталога `configs`. Для графика по новым запускам передайте `plot.py` их файлы `history.csv`.
+Чтобы повторить график сравнения, обучите A и B в том же каталоге. График строится по новым логам. Исходный трёхэпоховый C доступен в `configs/c_color.yaml`.
+
+```bash
+for config in a_bce b_dice; do
+  python train.py --config "configs/$config.yaml" --data-root data --runs-dir "$run_dir"
+done
+python plot.py "$run_dir"/*/history.csv --output "$run_dir/curves.png"
+```
+
+Тесты запускаются командой `python -m unittest discover -s tests -v`.

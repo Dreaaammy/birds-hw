@@ -24,11 +24,14 @@ def load_model(checkpoint, device, fast=False):
 
 
 @torch.inference_mode()
-def infer_masks(model, images, sizes):
+def infer_masks(model, images, sizes, *, threshold_first=False):
     weight = model.encoder.conv1.weight
     layout = torch.contiguous_format
     if weight.is_contiguous(memory_format=torch.channels_last):
         layout = torch.channels_last
     images = images.to(device=weight.device, dtype=weight.dtype, memory_format=layout)
     logits = model(images).float().cpu()
-    return [predict_mask(logit, size) for logit, size in zip(logits, sizes)]
+    return [
+        predict_mask(logit, size, threshold_first=threshold_first)
+        for logit, size in zip(logits, sizes, strict=True)
+    ]
