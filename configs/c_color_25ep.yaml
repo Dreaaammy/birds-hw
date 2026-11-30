@@ -1,0 +1,13 @@
+seed: 42
+size: 256
+batch_size: 8
+workers: 2
+epochs: 25
+pretrained: false
+flip_prob: 0.5
+encoder_lr: 0.0001
+decoder_lr: 0.001
+weight_decay: 0.0001
+loss: bce_dice
+color_jitter: 0.2
+init_sha256: b8a198883559cc9022f66989763c8d09dc19bd21f00c9904074b825bc8f1e30b

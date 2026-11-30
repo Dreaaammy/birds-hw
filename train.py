@@ -1,5 +1,6 @@
 import argparse
 import csv
+import hashlib
 import math
 import random
 from datetime import datetime
@@ -86,7 +87,7 @@ def training_config(cfg):
     required = integers.keys() | {
         "seed", "pretrained", "flip_prob", "encoder_lr", "decoder_lr", "weight_decay",
     }
-    optional = {"loss", "color_jitter"}
+    optional = {"loss", "color_jitter", "init_sha256"}
     if not isinstance(cfg, dict):
         raise ValueError("Конфиг должен быть словарём YAML")
     missing, unknown = required - cfg.keys(), cfg.keys() - required - optional
@@ -112,7 +113,28 @@ def training_config(cfg):
     return cfg
 
 
-def train(cfg, data_root, run_dir, device):
+def initial_model(cfg, init_weights):
+    expected = cfg.get("init_sha256")
+    if init_weights is None:
+        if expected:
+            raise ValueError("Для этого конфига передайте исходный чекпоинт через --init-weights")
+        return UNet(pretrained=cfg["pretrained"]), 0
+    with init_weights.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+        if expected and expected != digest:
+            raise ValueError("SHA-256 исходных весов не совпадает с конфигом")
+        file.seek(0)
+        checkpoint = torch.load(file, map_location="cpu", weights_only=True)
+    epoch = checkpoint["epoch"]
+    if epoch >= cfg["epochs"]:
+        raise ValueError("Целевое число эпох должно быть больше эпохи исходных весов")
+    model = UNet(pretrained=False)
+    model.load_state_dict(checkpoint["model"])
+    cfg["init_sha256"] = digest
+    return model, epoch
+
+
+def train(cfg, data_root, run_dir, device, init_weights=None):
     cfg = training_config(cfg)
     torch.manual_seed(cfg["seed"])
     random.seed(cfg["seed"])
@@ -120,7 +142,8 @@ def train(cfg, data_root, run_dir, device):
     torch.backends.cudnn.benchmark = False
 
     train_loader, val_loader = make_loaders(data_root, cfg)
-    model = UNet(pretrained=cfg["pretrained"]).to(device)
+    model, start_epoch = initial_model(cfg, init_weights)
+    model.to(device)
     optimizer = make_optimizer(model, cfg)
     losses = {"bce": F.binary_cross_entropy_with_logits, "bce_dice": bce_dice}
     criterion = losses[cfg["loss"]]
@@ -132,7 +155,7 @@ def train(cfg, data_root, run_dir, device):
     with (run_dir / "history.csv").open("w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["epoch", "train_loss", "val_iou"])
-        for epoch in range(1, cfg["epochs"] + 1):
+        for epoch in range(start_epoch + 1, cfg["epochs"] + 1):
             loss = train_epoch(model, train_loader, optimizer, device, criterion)
             iou = validate(model, val_loader, device)
             if iou > best_iou:
@@ -148,13 +171,14 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
+    parser.add_argument("--init-weights", type=Path, help="Дообучение из чекпоинта с новым AdamW")
     parser.add_argument("--device", choices=["cpu", "cuda", "mps"])
     args = parser.parse_args()
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     run_dir = args.runs_dir / f"{args.config.stem}-{stamp}"
-    train(cfg, args.data_root, run_dir, select_device(args.device))
+    train(cfg, args.data_root, run_dir, select_device(args.device), args.init_weights)
 
 
 if __name__ == "__main__":

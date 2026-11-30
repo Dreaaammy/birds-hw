@@ -1,11 +1,15 @@
+import hashlib
 import math
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
 from metrics import image_iou, predict_mask
 from model import UNet
-from train import bce_dice, training_config, validate
+from train import bce_dice, initial_model, training_config, validate
 
 
 class ModelTest(unittest.TestCase):
@@ -59,3 +63,21 @@ class ModelTest(unittest.TestCase):
         self.assertEqual(normal.tolist(), [[[False, True, True]]])
         self.assertEqual(early.tolist(), [[[False, False, True]]])
         self.assertTrue(predict_mask(torch.zeros(1, 1, 1), (1, 1)).item())
+
+    def test_warm_start_uses_exact_weights_and_parent_epoch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "parent.pt"
+            parent = torch.nn.Linear(2, 1)
+            torch.save({"model": parent.state_dict(), "epoch": 3}, path)
+            cfg = {"epochs": 5, "init_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            with patch("train.UNet", return_value=torch.nn.Linear(2, 1)) as build:
+                model, epoch = initial_model(cfg, path)
+                build.assert_called_once_with(pretrained=False)
+            self.assertEqual(epoch, 3)
+            torch.testing.assert_close(model.weight, parent.weight)
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                initial_model(cfg | {"init_sha256": "wrong"}, path)
+            with self.assertRaisesRegex(ValueError, "--init-weights"):
+                initial_model(cfg, None)
+            with self.assertRaisesRegex(ValueError, "число эпох"):
+                initial_model(cfg | {"epochs": 3}, path)

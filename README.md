@@ -1,6 +1,6 @@
 # Сегментация птиц
 
-U-Net с энкодером ResNet‑18. Лучший средний IoU на полном `val` — **0,89614**. [Веса](https://github.com/Dreaaammy/birds-hw/releases/download/v1.1/best.pt) · [Конфигурация](configs/c_color_9ep.yaml) · [Отчёт](report.md) · [Ответы](answers.md)
+U-Net с энкодером ResNet‑18. Лучший средний IoU на полном `val` — **0,90301**. [Веса](https://github.com/Dreaaammy/birds-hw/releases/download/v1.2/best.pt) · [Конфигурация](configs/c_color_25ep.yaml) · [Отчёт](report.md) · [Ответы](answers.md)
 
 ## Установка
 
@@ -11,10 +11,10 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 mkdir -p weights
-curl -fL --retry 2 https://github.com/Dreaaammy/birds-hw/releases/download/v1.1/best.pt -o weights/best.pt
+curl -fL --retry 2 https://github.com/Dreaaammy/birds-hw/releases/download/v1.2/best.pt -o weights/best.pt
 ```
 
-SHA-256 весов — `141c925ca90a420c6d7fb17190e1ca63d3a050893eb9a21c1fc4eb92b2bd0e29`.
+SHA-256 весов — `6fc65a17ef96546abde31d8fedf5e5e0bffaf150138ed4a16173b3906ddd14ae`.
 
 ## Маски для новой папки
 
@@ -28,7 +28,7 @@ python predict.py --weights weights/best.pt --images test/images --output predic
 
 ## Проверка на val
 
-Сохраните архив задания в корень проекта под именем `data.zip`. Ожидаемый средний IoU по 1 406 сохранённым PNG — **0,89614**. [Скачать архив](https://drive.google.com/file/d/10f1H2T-5W-BiqabHHtlZ4ASs19TZmg8R/view)
+Сохраните архив задания в корень проекта под именем `data.zip`. Ожидаемый средний IoU по 1 406 сохранённым PNG — **0,90301**. [Скачать архив](https://drive.google.com/file/d/10f1H2T-5W-BiqabHHtlZ4ASs19TZmg8R/view)
 
 ```bash
 python -m zipfile -e data.zip .
@@ -48,21 +48,22 @@ OMP_NUM_THREADS=6 python benchmark.py --weights weights/best.pt --split data/val
 
 ## Обучение и графики
 
-Каждый запуск сохраняет `config.yaml`, `history.csv` и лучший по IoU чекпоинт `best.pt`. При первом обучении torchvision скачает веса ImageNet. В Colab в первой строке команд обучения укажите `runs_root=/content/drive/MyDrive/birds-hw/runs`. Тогда чекпоинты и логи сохранятся на Drive.
+Каждый запуск сохраняет `config.yaml`, `history.csv` и лучший по IoU чекпоинт `best.pt`. Для запусков с инициализацией ImageNet torchvision один раз загружает веса энкодера. В Colab в первой строке команд обучения укажите `runs_root=/content/drive/MyDrive/birds-hw/runs`. Тогда чекпоинты и логи сохранятся на Drive.
 
-Для обучения победителя выполните команды в одной оболочке.
+Для повтора победившего этапа используйте опубликованные веса эпохи 15. Команда продолжит с эпохи 16 с новым AdamW.
 
 ```bash
 runs_root=runs
 mkdir -p "$runs_root"
 run_dir=$(mktemp -d "$runs_root/reproduce.XXXXXX")
-python train.py --config configs/c_color_9ep.yaml --data-root data --runs-dir "$run_dir"
+curl -fL --retry 2 https://github.com/Dreaaammy/birds-hw/releases/download/v1.2/c15-best.pt -o weights/c15-best.pt
+python train.py --config configs/c_color_25ep.yaml --init-weights weights/c15-best.pt --data-root data --runs-dir "$run_dir"
 ```
 
-Чтобы повторить график сравнения, обучите A и B в том же каталоге. График строится по новым логам. Исходный трёхэпоховый C доступен в `configs/c_color.yaml`.
+Для графика обучите остальные варианты в том же каталоге. Короткие запуски C воспроизводятся с `configs/c_color.yaml` и `configs/c_color_9ep.yaml`.
 
 ```bash
-for config in a_bce b_dice; do
+for config in a_bce b_dice c_color_15ep; do
   python train.py --config "configs/$config.yaml" --data-root data --runs-dir "$run_dir"
 done
 python plot.py "$run_dir"/*/history.csv --output "$run_dir/curves.png"

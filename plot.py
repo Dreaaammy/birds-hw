@@ -14,10 +14,12 @@ def main():
 
     # При 160 dpi два графика занимают 1440 × 640 пикселей.
     fig, axes = plt.subplots(1, 2, figsize=(9, 4), layout="constrained")
-    styles = ["o-", "s--", "^:"]
+    styles = ["o-", "s--", "^:", "D-."]
     labels = {
         "a_bce": "A · BCE", "b_dice": "B · BCE + Dice",
-        "c_color": "C · BCE + Dice + цвет", "c_color_9ep": "C · BCE + Dice + цвет (9 эпох)",
+        "c_color": "C · BCE + Dice + цвет",
+        "c_color_9ep": "C · 9 эпох", "c_color_15ep": "C · 15 эпох",
+        "c_color_25ep": "C · дообучение, эпохи 16–25",
     }
     for i, path in enumerate(args.histories):
         with path.open() as f:
