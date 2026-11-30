@@ -1,0 +1,82 @@
+from pathlib import Path
+
+import torch
+from PIL import Image
+from torch.utils.data import Dataset
+from torchvision.models import ResNet18_Weights
+from torchvision.transforms import functional as TF
+
+
+IMAGENET = ResNet18_Weights.IMAGENET1K_V1.transforms()
+
+
+def index_files(folder, extensions):
+    if not folder.is_dir():
+        raise FileNotFoundError(folder)
+    files = {}
+    for path in sorted(folder.rglob("*")):
+        if path.suffix.lower() not in extensions or path.name.startswith("._") or not path.is_file():
+            continue
+        key = path.relative_to(folder).with_suffix("")
+        if key in files:
+            raise ValueError(f"Два файла для {key}: {files[key]} и {path}")
+        files[key] = path
+    return files
+
+
+def find_pairs(split_dir):
+    images = index_files(split_dir / "images", {".jpg", ".jpeg", ".png"})
+    masks = index_files(split_dir / "gt", {".png"})
+    unmatched = images.keys() ^ masks.keys()
+    if unmatched:
+        key = min(unmatched)
+        raise ValueError(f"Файл без пары: {images.get(key) or masks[key]}")
+    if not images:
+        raise ValueError(f"Пустой набор: {split_dir}")
+    return [(images[key], masks[key]) for key in sorted(images)]
+
+
+def read_mask(path):
+    with Image.open(path) as mask:
+        if mask.mode == "P":
+            mask = mask.convert("RGB")
+        return mask.getchannel(0).convert("L")
+
+
+def prepare_image(image, size):
+    image = image.resize((size, size), Image.Resampling.BILINEAR)
+    return TF.normalize(TF.to_tensor(image), IMAGENET.mean, IMAGENET.std)
+
+
+class BirdDataset(Dataset):
+    def __init__(self, split_dir, size, *, training=False, flip_prob=0.0):
+        self.pairs = find_pairs(Path(split_dir))
+        self.size = size
+        self.training = training
+        self.flip_prob = flip_prob
+
+    def __len__(self):
+        return len(self.pairs)
+
+    def __getitem__(self, index):
+        image_path, mask_path = self.pairs[index]
+        with Image.open(image_path) as source:
+            image = source.convert("RGB")
+        mask = read_mask(mask_path)
+        if image.size != mask.size:
+            raise ValueError(f"Размеры не совпали: {image_path} {image.size}, {mask_path} {mask.size}")
+
+        if self.training:
+            if torch.rand(()) < self.flip_prob:
+                image, mask = TF.hflip(image), TF.hflip(mask)
+            mask = mask.resize((self.size, self.size), Image.Resampling.NEAREST)
+
+        # В архиве есть серые значения. Ближе к 255 — птица, ближе к 0 — фон.
+        target = TF.pil_to_tensor(mask) > 127
+        return prepare_image(image, self.size), target
+
+
+def collate_validation(batch):
+    # Оригинальные маски в одном батче могут иметь разные размеры.
+    images, masks = zip(*batch)
+    return torch.stack(images), masks
