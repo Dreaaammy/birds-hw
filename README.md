@@ -2,9 +2,7 @@
 
 U-Net с энкодером ResNet‑18. Лучший средний IoU на полном `val` составил **0,90301**.\
 [Веса](https://github.com/Dreaaammy/birds-hw/releases/download/v1.2/best.pt)\
-[Конфигурация](configs/c_color_25ep.yaml)\
-[Отчёт](report.md)\
-[Ответы](answers.md)
+[Отчёт](report.md)
 
 ## Установка
 
@@ -28,7 +26,7 @@ SHA-256 весов равен `6fc65a17ef96546abde31d8fedf5e5e0bffaf150138ed4a16
 python predict.py --weights weights/best.pt --images test/images --output predictions/test
 ```
 
-Флаг `--fast` включает ускорение. Автовыбор проверяет CUDA, затем MPS, затем использует CPU. Для явного выбора передайте `--device cuda`, `--device mps` или `--device cpu`.
+Флаг `--fast` включает ускорение. На Mac с Apple Silicon скрипт автоматически выбирает GPU через MPS (`--device mps`). На NVIDIA с поддержкой CUDA используется `--device cuda`. Для запуска на процессоре укажите `--device cpu`.
 
 ## Проверка на val
 
@@ -40,13 +38,11 @@ python predict.py --weights weights/best.pt --images data/val/images --output pr
 python evaluate.py --predictions predictions/val --gt data/val/gt
 ```
 
-По умолчанию пиксель `gt ≥ 128` считается птицей. Для проверки других трактовок полутонов добавьте к команде оценки `--gt-threshold 1` или `--gt-threshold 255`.\
-[Влияние порога](report.md#данные-и-модель)
+По умолчанию пиксель `gt ≥ 128` считается птицей. Для проверки других трактовок полутонов добавьте к команде оценки `--gt-threshold 1` или `--gt-threshold 255`.
 
 ## Сравнение скорости
 
-Команда сравнивает обычный и ускоренный режимы на полном `val`. Для GPU Apple замените `cpu` на `mps`.\
-[Замеры и границы таймера](report.md#скорость-инференса)
+Команда сравнивает обычный и ускоренный режимы на полном `val`. Для GPU Apple замените `cpu` на `mps`.
 
 ```bash
 OMP_NUM_THREADS=6 python benchmark.py --weights weights/best.pt --split data/val --device cpu
