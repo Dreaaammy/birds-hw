@@ -10,9 +10,9 @@ from torchvision.transforms import functional as TF
 
 IMAGENET = ResNet18_Weights.IMAGENET1K_V1.transforms()
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
-APPLEDOUBLE = bytes.fromhex("00 05 16 07")  # Метаданные macOS, RFC 1740, приложение B.
+APPLEDOUBLE = bytes.fromhex("00 05 16 07")  # Метаданные macOS, RFC 1740, приложение B
 FOREGROUND = 255
-GT_THRESHOLD = FOREGROUND // 2 + 1  # Ближайшая из двух меток 0 и 255.
+GT_THRESHOLD = FOREGROUND // 2 + 1  # Ближайшая из двух меток 0 и 255
 
 
 def index_files(folder, extensions):
@@ -48,7 +48,7 @@ def find_pairs(split_dir):
 def read_rgb(path):
     with Image.open(path) as image:
         if image.mode.startswith("I;16"):
-            # Старший байт переводит полный диапазон 16-битного PNG в 8 бит.
+            # Старший байт переводит полный диапазон 16-битного PNG в 8 бит
             image = Image.fromarray((np.asarray(image) >> 8).astype(np.uint8))
         return image.convert("RGB")
 
@@ -58,7 +58,7 @@ def read_mask(path):
         if mask.format != "PNG":
             raise ValueError(f"Ожидалась PNG-маска: {path}")
         if mask.mode.startswith("I"):
-            return mask.convert("I")  # Сохраняем значения 16-битного PNG без обрезки до 255.
+            return mask.convert("I")  # Сохраняем значения 16-битного PNG без обрезки до 255
         if mask.mode == "P":
             mask = mask.convert("RGB")
         return mask.getchannel(0).convert("L")
@@ -105,7 +105,7 @@ class BirdDataset(Dataset):
 
 
 def collate_validation(batch):
-    # Оригинальные маски в одном батче могут иметь разные размеры.
+    # Оригинальные маски в одном батче могут иметь разные размеры
     images, masks = zip(*batch, strict=True)
     return torch.stack(images), masks
 

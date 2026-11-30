@@ -17,7 +17,7 @@ class ModelTest(unittest.TestCase):
         logits = torch.zeros(2, 1, 1, 2, requires_grad=True)
         target = torch.tensor([0., 0., 1., 1.]).reshape_as(logits)
         loss = bce_dice(logits, target)
-        # При вероятности 0,5 Dice равен 1/2 на пустой маске и 3/4 на полной.
+        # При вероятности 0,5 Dice равен 1/2 на пустой маске и 3/4 на полной
         expected = (math.log(2) + 1 - (1/2 + 3/4) / 2) / 2
         self.assertAlmostEqual(loss.item(), expected)
         loss.backward()

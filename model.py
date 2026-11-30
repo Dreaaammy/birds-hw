@@ -35,7 +35,7 @@ class UNet(nn.Module):
         weights = ResNet18_Weights.IMAGENET1K_V1 if pretrained else None
         self.encoder = resnet18(weights=weights)
         self.encoder.fc = nn.Identity()
-        # Ширины карт ResNet-18 в порядке от layer4 к выходу первой свёртки.
+        # Ширины карт ResNet-18 в порядке от layer4 к выходу первой свёртки
         self.up4 = UpBlock(512, 256)
         self.up3 = UpBlock(256, 128)
         self.up2 = UpBlock(128, 64)
@@ -50,7 +50,7 @@ class UNet(nn.Module):
         x3 = enc.layer3(x2)
         x = enc.layer4(x3)
 
-        # Каждый блок получает признаки энкодера того же масштаба.
+        # Каждый блок получает признаки энкодера того же масштаба
         x = self.up4(x, x3)
         x = self.up3(x, x2)
         x = self.up2(x, x1)

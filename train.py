@@ -20,7 +20,7 @@ def bce_dice(logits, target):
     prob = logits.sigmoid().flatten(1)
     mask = target.flatten(1)
     intersection = (prob * mask).sum(1)
-    # Один пиксель сглаживания позволяет считать Dice и для пустой маски.
+    # Один пиксель сглаживания позволяет считать Dice и для пустой маски
     dice = (2 * intersection + 1) / (prob.sum(1) + mask.sum(1) + 1)
     bce = F.binary_cross_entropy_with_logits(logits, target)
     return (bce + (1 - dice).mean()) / 2
@@ -144,7 +144,7 @@ def train(cfg, data_root, run_dir, device, init_weights=None):
     train_loader, val_loader = make_loaders(data_root, cfg)
     model, start_epoch = initial_model(cfg, init_weights)
     model.to(device)
-    # При дообучении берём веса, а AdamW запускаем заново.
+    # При дообучении берём веса, а AdamW запускаем заново
     optimizer = make_optimizer(model, cfg)
     losses = {"bce": F.binary_cross_entropy_with_logits, "bce_dice": bce_dice}
     criterion = losses[cfg["loss"]]

@@ -22,7 +22,7 @@ class BenchmarkTest(unittest.TestCase):
               patch("benchmark.timed_masks", side_effect=timed)):
             result = measure({"plain": "plain", "fast": "fast"}, loader, "cpu", warmup=1, repeats=2)
 
-        self.assertEqual(warmup.call_count, 4)  # Два размера батча × два режима.
+        self.assertEqual(warmup.call_count, 4)  # Два размера батча × два режима
         self.assertEqual(calls, [
             ("plain", [0, 1]), ("fast", [0, 1]), ("fast", [2]), ("plain", [2]),
             ("fast", [0, 1]), ("plain", [0, 1]), ("plain", [2]), ("fast", [2]),

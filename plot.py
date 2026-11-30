@@ -12,7 +12,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
-    # При 160 dpi два графика занимают 1440 × 640 пикселей.
+    # При 160 dpi два графика занимают 1440 × 640 пикселей
     fig, axes = plt.subplots(1, 2, figsize=(9, 4), layout="constrained")
     styles = ["o-", "s--", "^:", "D-."]
     labels = {

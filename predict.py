@@ -32,7 +32,7 @@ def publish_masks(staged, output, names):
         staged.rename(output)
         return
 
-    # Сохраняем посторонние файлы. Все предсказанные PNG уже готовы в staged.
+    # К готовым маскам в staged копируем остальные файлы
     def skip_predictions(directory, entries):
         parent = Path(directory).relative_to(output)
         return [entry for entry in entries if parent / entry in names]
@@ -68,7 +68,7 @@ def predict(weights, images, output, device, batch_size=None, fast=False, *, thr
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp:
-        # Заменяем старые маски только после обработки всех фото.
+        # Заменяем старые маски только после обработки всех фото
         staged = Path(tmp) / "masks"
         for batch, batch_paths, sizes in image_batches(paths, cfg["size"], batch_size):
             masks = infer_masks(model, batch, sizes, threshold_first=threshold_first)
