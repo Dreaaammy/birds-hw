@@ -1,13 +1,25 @@
+import math
 import unittest
 
 import torch
 
 from metrics import image_iou, predict_mask
 from model import UNet
-from train import validate
+from train import bce_dice, validate
 
 
 class ModelTest(unittest.TestCase):
+    def test_bce_dice(self):
+        logits = torch.zeros(2, 1, 1, 2, requires_grad=True)
+        target = torch.tensor([0., 0., 1., 1.]).reshape_as(logits)
+        loss = bce_dice(logits, target)
+        # При вероятности 0,5 Dice равен 1/2 на пустой маске и 3/4 на полной.
+        expected = (math.log(2) + 1 - (1/2 + 3/4) / 2) / 2
+        self.assertAlmostEqual(loss.item(), expected)
+        loss.backward()
+        self.assertTrue(torch.all(logits.grad[0] > 0))
+        self.assertTrue(torch.all(logits.grad[1] < 0))
+
     def test_unet_shape_and_gradients(self):
         model = UNet(pretrained=False)
         output = model(torch.randn(2, 3, 67, 95))

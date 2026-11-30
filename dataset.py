@@ -1,3 +1,4 @@
+import random
 from pathlib import Path
 
 import torch
@@ -49,11 +50,12 @@ def prepare_image(image, size):
 
 
 class BirdDataset(Dataset):
-    def __init__(self, split_dir, size, *, training=False, flip_prob=0.0):
+    def __init__(self, split_dir, size, *, training=False, flip_prob=0.0, color_jitter=0.0):
         self.pairs = find_pairs(Path(split_dir))
         self.size = size
         self.training = training
         self.flip_prob = flip_prob
+        self.color_jitter = color_jitter
 
     def __len__(self):
         return len(self.pairs)
@@ -69,6 +71,10 @@ class BirdDataset(Dataset):
         if self.training:
             if torch.rand(()) < self.flip_prob:
                 image, mask = TF.hflip(image), TF.hflip(mask)
+            if self.color_jitter:
+                bounds = (1 - self.color_jitter, 1 + self.color_jitter)
+                image = TF.adjust_brightness(image, random.uniform(*bounds))
+                image = TF.adjust_contrast(image, random.uniform(*bounds))
             mask = mask.resize((self.size, self.size), Image.Resampling.NEAREST)
 
         # В архиве есть серые значения. Ближе к 255 — птица, ближе к 0 — фон.

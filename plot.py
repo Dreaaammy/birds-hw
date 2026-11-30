@@ -1,0 +1,36 @@
+import argparse
+import csv
+from pathlib import Path
+
+from matplotlib import pyplot as plt
+from matplotlib.ticker import MaxNLocator
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("histories", type=Path, nargs="+")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4), layout="constrained")
+    styles = ["o-", "s--", "^:"]
+    for i, path in enumerate(args.histories):
+        with path.open() as f:
+            rows = list(csv.DictReader(f))
+        name = path.parent.name.rsplit("-", 3)[0] if path.name == "history.csv" else path.stem
+        epochs = [int(row["epoch"]) for row in rows]
+        for ax, metric in zip(axes, ["train_loss", "val_iou"]):
+            ax.plot(epochs, [float(row[metric]) for row in rows], styles[i % len(styles)], label=name)
+
+    for ax, title in zip(axes, ["Ошибка на train", "Средний IoU на val"]):
+        ax.set(xlabel="Эпоха", title=title)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.grid(axis="y", alpha=0.25)
+    axes[0].legend()
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(args.output, dpi=160)
+    plt.close(fig)
+
+
+if __name__ == "__main__":
+    main()

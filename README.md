@@ -38,3 +38,19 @@ python train.py --config configs/baseline.yaml --data-root data --runs-dir runs
 - Сторона 256 пикселей — стартовый размер из предобработки на семинаре по Oxford-IIIT Pet. Здесь используем весь кадр, чтобы сохранить птицу целиком. Среднее и стандартное отклонение RGB берём из настроек выбранных весов torchvision.
 - Вероятность отражения 0,5 делает исходный и зеркальный варианты равновероятными. Seed 42 повторяет семинар и фиксирует инициализацию, порядок батчей и отражения.
 - Используем `BCEWithLogitsLoss` и AdamW. Скорости обучения энкодера и декодера (0,0001 и 0,001) и `weight_decay` (0,0001) взяты из семинарского примера дообучения. Меньший шаг у энкодера нужен, чтобы плавнее обновлять предобученные признаки. [Семинар по Oxford-IIIT Pet](https://drive.google.com/file/d/1Z0yl5fktaVPTIquP0cc5O4SNl1UoQdvx/view)
+
+## Эксперименты
+
+Каждая модель начинает обучение с весов ImageNet и заново инициализированным декодером. Цикл ниже воспроизводит три эксперимента.
+
+```bash
+for config in a_bce b_dice c_color; do
+  python train.py --config "configs/$config.yaml" --data-root data --runs-dir runs/experiments
+done
+```
+
+График можно построить по сохранённым в репозитории логам. Для нового запуска передайте той же команде пути к его файлам `history.csv`. [Таблица и выводы](report.md)
+
+```bash
+python plot.py results/*.csv --output results/curves.png
+```

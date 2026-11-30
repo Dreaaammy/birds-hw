@@ -1,11 +1,12 @@
 import argparse
 import csv
+import random
 from datetime import datetime
 from pathlib import Path
 
 import torch
 import yaml
-from torch import nn
+from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
 from dataset import BirdDataset, collate_validation
@@ -13,9 +14,18 @@ from metrics import image_iou, predict_mask
 from model import UNet
 
 
-def train_epoch(model, loader, optimizer, device):
+def bce_dice(logits, target):
+    prob = logits.sigmoid().flatten(1)
+    mask = target.flatten(1)
+    intersection = (prob * mask).sum(1)
+    # Один пиксель сглаживания позволяет считать Dice и для пустой маски.
+    dice = (2 * intersection + 1) / (prob.sum(1) + mask.sum(1) + 1)
+    bce = F.binary_cross_entropy_with_logits(logits, target)
+    return (bce + (1 - dice).mean()) / 2
+
+
+def train_epoch(model, loader, optimizer, device, criterion=F.binary_cross_entropy_with_logits):
     model.train()
-    criterion = nn.BCEWithLogitsLoss()
     total_loss = 0.0
     for images, masks in loader:
         images, masks = images.to(device), masks.to(device, dtype=torch.float32)
@@ -41,16 +51,20 @@ def validate(model, loader, device):
 
 def train(cfg, data_root, run_dir, device):
     torch.manual_seed(cfg["seed"])
+    random.seed(cfg["seed"])
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
 
-    train_set = BirdDataset(data_root / "train", cfg["size"], training=True, flip_prob=cfg["flip_prob"])
+    train_set = BirdDataset(data_root / "train", cfg["size"], training=True,
+                            flip_prob=cfg["flip_prob"], color_jitter=cfg.get("color_jitter", 0.0))
     val_set = BirdDataset(data_root / "val", cfg["size"])
     loader_args = dict(batch_size=cfg["batch_size"], num_workers=cfg["workers"])
     train_loader = DataLoader(train_set, shuffle=True, **loader_args)
     val_loader = DataLoader(val_set, collate_fn=collate_validation, **loader_args)
 
     model = UNet(pretrained=cfg["pretrained"]).to(device)
+    losses = {"bce": F.binary_cross_entropy_with_logits, "bce_dice": bce_dice}
+    criterion = losses[cfg.get("loss", "bce")]
     decoder_params = [p for name, p in model.named_parameters() if not name.startswith("encoder.")]
     optimizer = torch.optim.AdamW([
         {"params": model.encoder.parameters(), "lr": cfg["encoder_lr"]},
@@ -65,7 +79,7 @@ def train(cfg, data_root, run_dir, device):
         writer = csv.writer(f)
         writer.writerow(["epoch", "train_loss", "val_iou"])
         for epoch in range(1, cfg["epochs"] + 1):
-            loss = train_epoch(model, train_loader, optimizer, device)
+            loss = train_epoch(model, train_loader, optimizer, device, criterion)
             iou = validate(model, val_loader, device)
             if iou > best_iou:
                 best_iou = iou

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -35,6 +36,13 @@ class DatasetTest(unittest.TestCase):
             self.assertEqual(image.shape, (3, 3, 3))
             for k in range(3):
                 self.assertAlmostEqual(float(image[k, -1, 0]) * IMAGENET.std[k] + IMAGENET.mean[k], 1.)
+
+            color = BirdDataset(root, size=3, training=True, flip_prob=1, color_jitter=0.2)
+            with patch("dataset.random.uniform", side_effect=[0.8, 1.2]):
+                changed, same_mask = color[0]
+            self.assertFalse(torch.equal(changed, image))
+            self.assertTrue(torch.equal(same_mask, mask))
+            torch.testing.assert_close(BirdDataset(root, size=3, color_jitter=0.2)[0][0], val[0][0])
 
             (root / "gt" / "b" / "bird.1.png").unlink()
             with self.assertRaisesRegex(ValueError, "Файл без пары"):
