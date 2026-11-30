@@ -144,6 +144,7 @@ def train(cfg, data_root, run_dir, device, init_weights=None):
     train_loader, val_loader = make_loaders(data_root, cfg)
     model, start_epoch = initial_model(cfg, init_weights)
     model.to(device)
+    # При дообучении берём веса, а AdamW запускаем заново.
     optimizer = make_optimizer(model, cfg)
     losses = {"bce": F.binary_cross_entropy_with_logits, "bce_dice": bce_dice}
     criterion = losses[cfg["loss"]]

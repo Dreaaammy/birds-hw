@@ -55,6 +55,7 @@ def measure(models, loader, device, warmup, repeats):
                         infer_masks(model, images, sizes)
                 warmed_sizes.add(len(images))
 
+            # Чередуем режимы, чтобы каждый побывал первым в замере.
             order = models if (batch_index + repeat) % 2 == 0 else reversed(models)
             predictions = {}
             for name in order:

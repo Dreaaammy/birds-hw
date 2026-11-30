@@ -28,7 +28,7 @@ python predict.py --weights weights/best.pt --images test/images --output predic
 
 ## Проверка на val
 
-Сохраните архив задания в корень проекта под именем `data.zip`. Ожидаемый средний IoU по 1 406 сохранённым PNG — **0,90301**. [Скачать архив](https://drive.google.com/file/d/10f1H2T-5W-BiqabHHtlZ4ASs19TZmg8R/view)
+Скачайте архив из условия задания и положите его в корень проекта под именем `data.zip`. Ожидаемый результат на 1 406 изображениях — **IoU 0,90301**.
 
 ```bash
 python -m zipfile -e data.zip .

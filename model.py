@@ -50,6 +50,7 @@ class UNet(nn.Module):
         x3 = enc.layer3(x2)
         x = enc.layer4(x3)
 
+        # Каждый блок получает признаки энкодера того же масштаба.
         x = self.up4(x, x3)
         x = self.up3(x, x2)
         x = self.up2(x, x1)
