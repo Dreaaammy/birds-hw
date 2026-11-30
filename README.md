@@ -2,25 +2,51 @@
 
 U-Net предсказывает один логит для каждого пикселя. Энкодер — ResNet‑18 с весами ImageNet. Декодер обучается с нуля. На каждом уровне он увеличивает карту признаков до размера соответствующего слоя энкодера, объединяет их по каналам и применяет две свёртки. Число каналов на выходе блока совпадает с числом каналов его skip-соединения.
 
-## Запуск
+## Установка и веса
 
-Проверено с Python 3.12. Команды выполняются из корня репозитория.
+Лучший результат на `val` — **IoU 0,88313**. Для предсказания достаточно Python 3.12 и готового чекпоинта. [Веса](https://github.com/Dreaaammy/birds-hw/releases/download/v1.0/best.pt) · [Конфигурация обучения](configs/c_color.yaml) · [Отчёт](report.md) · [Контрольные вопросы](answers.md)
 
 ```bash
-python3 -m venv .venv
+git clone https://github.com/Dreaaammy/birds-hw.git
+cd birds-hw
+python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+mkdir -p weights
+curl -fL --retry 2 https://github.com/Dreaaammy/birds-hw/releases/download/v1.0/best.pt -o weights/best.pt
 ```
 
-Скачайте `data.zip` в корень проекта. [Архив задания](https://drive.google.com/file/d/10f1H2T-5W-BiqabHHtlZ4ASs19TZmg8R/view)
+SHA-256 файла `best.pt` — `8dac63599f3975ff2b87f623908a2f3f16172bb0ec52964805a9ffcfe09b025c`.
+
+## Предсказание для новой папки
+
+Передайте корень с фотографиями, например `test/images`, и отдельную папку для результата. Каждая маска — одноканальный PNG исходного размера со значениями 0 и 255. Пример пути для `test/images/wren/bird.1.jpeg` — `predictions/test/wren/bird.1.png`.
+
+```bash
+python predict.py --weights weights/best.pt --images test/images --output predictions/test
+```
+
+Добавьте `--fast` для ускорения. На MPS и CUDA модель и вход переводятся в FP16, на CPU используется формат памяти `channels_last` с FP32. Устройство выбирается автоматически, его можно задать через `--device`.
+
+## Воспроизведение IoU на val
+
+Скачайте `data.zip` в корень репозитория и выполните команды. На Apple M3 Pro обычный режим дал `images=1406 mean_iou=0.88312781`. Оценка читает сохранённые PNG. [Архив задания](https://drive.google.com/file/d/10f1H2T-5W-BiqabHHtlZ4ASs19TZmg8R/view)
 
 ```bash
 python -m zipfile -e data.zip .
-python -m unittest discover -s tests -v
-python train.py --config configs/baseline.yaml --data-root data --runs-dir runs
+python predict.py --weights weights/best.pt --images data/val/images --output predictions/val
+python evaluate.py --predictions predictions/val --gt data/val/gt
 ```
 
-При первом запуске torchvision загрузит веса ImageNet. Скрипт выбирает CUDA, MPS или CPU. Устройство можно указать через `--device`. Каждый запуск сохраняет конфигурацию, `history.csv` и лучший по среднему IoU чекпоинт `best.pt` в отдельной подпапке `--runs-dir`. В Colab укажите путь на подключённом Google Drive.
+## Проверка ускорения
+
+Скрипт сравнивает два режима на одних весах и изображениях, прогревает модель и сохраняет время каждого прохода. Выберите доступное устройство. [Результаты и условия замера](report.md#скорость-инференса)
+
+```bash
+python benchmark.py --weights weights/best.pt --split data/val --device cpu
+# На Mac с Apple Silicon:
+python benchmark.py --weights weights/best.pt --split data/val --device mps
+```
 
 ## Данные и метрика
 
@@ -49,8 +75,11 @@ for config in a_bce b_dice c_color; do
 done
 ```
 
+Для короткого базового запуска подставьте `configs/baseline.yaml` в команду обучения. При первом обучении torchvision скачает веса энкодера. Для каждого запуска сохраняются фактическая конфигурация, `history.csv` и лучший по IoU чекпоинт `best.pt`. В Colab укажите `--runs-dir` на подключённом Google Drive.
+
 График можно построить по сохранённым в репозитории логам. Для нового запуска передайте той же команде пути к его файлам `history.csv`. [Таблица и выводы](report.md)
 
 ```bash
 python plot.py results/*.csv --output results/curves.png
+python -m unittest discover -s tests -v
 ```

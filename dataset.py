@@ -9,6 +9,7 @@ from torchvision.transforms import functional as TF
 
 
 IMAGENET = ResNet18_Weights.IMAGENET1K_V1.transforms()
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
 
 def index_files(folder, extensions):
@@ -26,7 +27,7 @@ def index_files(folder, extensions):
 
 
 def find_pairs(split_dir):
-    images = index_files(split_dir / "images", {".jpg", ".jpeg", ".png"})
+    images = index_files(split_dir / "images", IMAGE_EXTENSIONS)
     masks = index_files(split_dir / "gt", {".png"})
     unmatched = images.keys() ^ masks.keys()
     if unmatched:
