@@ -14,7 +14,10 @@ def main():
 
     fig, axes = plt.subplots(1, 2, figsize=(9, 4), layout="constrained")
     styles = ["o-", "s--", "^:"]
-    labels = {"a_bce": "A · BCE", "b_dice": "B · BCE + Dice", "c_color": "C · BCE + Dice + цвет"}
+    labels = {
+        "a_bce": "A · BCE", "b_dice": "B · BCE + Dice",
+        "c_color": "C · BCE + Dice + цвет", "c_color_9ep": "C · BCE + Dice + цвет (9 эпох)",
+    }
     for i, path in enumerate(args.histories):
         with path.open() as f:
             rows = list(csv.DictReader(f))
