@@ -7,11 +7,12 @@ from pathlib import Path
 from statistics import mean
 
 import torch
+from torch.utils.data import DataLoader
 
-from dataset import index_files
-from evaluate import target_mask
+from dataset import BirdDataset, collate_validation
+from inference import infer_masks, inference_args, load_model
 from metrics import image_iou
-from predict import image_batches, infer_masks, inference_args, load_model, select_device
+from model import select_device
 
 
 def synchronize(device):
@@ -29,6 +30,44 @@ def hardware(device):
     return platform.processor() or platform.machine()
 
 
+def timed_masks(model, images, sizes, device):
+    synchronize(device)
+    start = time.perf_counter()
+    masks = infer_masks(model, images, sizes)
+    synchronize(device)
+    return masks, time.perf_counter() - start
+
+
+def measure(models, loader, device, warmup, repeats):
+    seconds = {name: [0.0] * repeats for name in models}
+    iou_sums = dict.fromkeys(models, 0.0)
+    warmed_sizes = set()
+    for batch_index, (images, targets) in enumerate(loader):
+        sizes = [mask.shape[-2:] for mask in targets]
+        if len(images) not in warmed_sizes:
+            for model in models.values():
+                for _ in range(warmup):
+                    infer_masks(model, images, sizes)
+            warmed_sizes.add(len(images))
+
+        for repeat in range(repeats):
+            # По очереди даём каждому режиму идти первым.
+            order = models if (batch_index + repeat) % 2 == 0 else reversed(models)
+            for name in order:
+                masks, elapsed = timed_masks(models[name], images, sizes, device)
+                seconds[name][repeat] += elapsed
+                if repeat == 0:
+                    iou_sums[name] += sum(image_iou(pred, gt) for pred, gt in zip(masks, targets))
+
+    per_mode = {}
+    count = len(loader.dataset)
+    for name, passes in seconds.items():
+        times = [elapsed * 1000 / count for elapsed in passes]
+        per_mode[name] = dict(ms_per_image=mean(times), passes_ms_per_image=times,
+                              mean_iou=iou_sums[name] / count)
+    return per_mode
+
+
 def benchmark(args):
     if min(args.warmup, args.repeats) < 1:
         raise ValueError("Нужны прогрев и хотя бы один измеренный проход")
@@ -36,45 +75,18 @@ def benchmark(args):
     checkpoint = torch.load(args.weights, map_location="cpu", weights_only=True)
     cfg = checkpoint["config"]
     batch_size = cfg["batch_size"] if args.batch_size is None else args.batch_size
-    models = [load_model(checkpoint, device, fast) for fast in (False, True)]
-    seconds = [[0.0] * args.repeats for model in models]
-    iou_sums = [0.0, 0.0]
-    root = args.split / "images"
-    truth = index_files(args.split / "gt", {".png"})
-    warmed = set()
-    count = 0
-
-    for i, (images, paths, sizes) in enumerate(image_batches(root, cfg["size"], batch_size)):
-        targets = [target_mask(truth[p.relative_to(root).with_suffix("")]) for p in paths]
-        if len(paths) not in warmed:
-            for model in models:
-                for _ in range(args.warmup):
-                    infer_masks(model, images, sizes)
-            warmed.add(len(paths))
-        for repeat in range(args.repeats):
-            # Меняем порядок методов, чтобы один из них не был постоянно первым.
-            order = (0, 1) if (i + repeat) % 2 == 0 else (1, 0)
-            for j in order:
-                synchronize(device)
-                start = time.perf_counter()
-                masks = infer_masks(models[j], images, sizes)
-                synchronize(device)
-                seconds[j][repeat] += time.perf_counter() - start
-                if repeat == 0:
-                    iou_sums[j] += sum(image_iou(m, g) for m, g in zip(masks, targets))
-        count += len(paths)
-    if count != len(truth):
-        raise ValueError("Число изображений и масок разное")
-
-    result = dict(device=str(device), hardware=hardware(device), torch=str(torch.__version__),
-                  cpu_threads=torch.get_num_threads(), images=count, batch_size=batch_size,
-                  warmup=args.warmup, repeats=args.repeats)
-    for j, name in enumerate(["pytorch", "fast"]):
-        times = [s * 1000 / count for s in seconds[j]]
-        result[name] = dict(ms_per_image=mean(times), passes_ms_per_image=times, mean_iou=iou_sums[j] / count)
-    result["speedup"] = result["pytorch"]["ms_per_image"] / result["fast"]["ms_per_image"]
-    result["iou_drop"] = result["pytorch"]["mean_iou"] - result["fast"]["mean_iou"]
-    return result
+    dataset = BirdDataset(args.split, cfg["size"])
+    loader = DataLoader(dataset, batch_size=batch_size, collate_fn=collate_validation)
+    models = {"pytorch": load_model(checkpoint, device), "fast": load_model(checkpoint, device, fast=True)}
+    modes = measure(models, loader, device, args.warmup, args.repeats)
+    plain, fast = modes["pytorch"], modes["fast"]
+    return {
+        "device": str(device), "hardware": hardware(device), "torch": str(torch.__version__),
+        "cpu_threads": torch.get_num_threads(), "images": len(dataset), "batch_size": batch_size,
+        "warmup": args.warmup, "repeats": args.repeats, **modes,
+        "speedup": plain["ms_per_image"] / fast["ms_per_image"],
+        "iou_drop": plain["mean_iou"] - fast["mean_iou"],
+    }
 
 
 if __name__ == "__main__":

@@ -14,13 +14,14 @@ def main():
 
     fig, axes = plt.subplots(1, 2, figsize=(9, 4), layout="constrained")
     styles = ["o-", "s--", "^:"]
+    labels = {"a_bce": "A · BCE", "b_dice": "B · BCE + Dice", "c_color": "C · BCE + Dice + цвет"}
     for i, path in enumerate(args.histories):
         with path.open() as f:
             rows = list(csv.DictReader(f))
         name = path.parent.name.rsplit("-", 3)[0] if path.name == "history.csv" else path.stem
         epochs = [int(row["epoch"]) for row in rows]
         for ax, metric in zip(axes, ["train_loss", "val_iou"]):
-            ax.plot(epochs, [float(row[metric]) for row in rows], styles[i % len(styles)], label=name)
+            ax.plot(epochs, [float(row[metric]) for row in rows], styles[i % len(styles)], label=labels.get(name, name))
 
     for ax, title in zip(axes, ["Ошибка на train", "Средний IoU на val"]):
         ax.set(xlabel="Эпоха", title=title)

@@ -3,12 +3,12 @@ from pathlib import Path
 
 from torchvision.transforms.functional import pil_to_tensor
 
-from dataset import index_files, read_mask
+from dataset import FOREGROUND, binary_mask, index_files, read_mask
 from metrics import image_iou
 
 
 def target_mask(path):
-    return pil_to_tensor(read_mask(path)) > 127
+    return binary_mask(read_mask(path))
 
 
 def evaluate(predictions, gt):
@@ -22,9 +22,9 @@ def evaluate(predictions, gt):
     total = 0.0
     for key, path in gt_files.items():
         pred = pil_to_tensor(read_mask(pred_files[key]))
-        if ((pred != 0) & (pred != 255)).any():
+        if ((pred != 0) & (pred != FOREGROUND)).any():
             raise ValueError(f"В предсказании есть значения кроме 0 и 255: {pred_files[key]}")
-        total += image_iou(pred == 255, target_mask(path))
+        total += image_iou(pred == FOREGROUND, target_mask(path))
     return len(gt_files), total / len(gt_files)
 
 

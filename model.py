@@ -4,6 +4,14 @@ from torch.nn import functional as F
 from torchvision.models import ResNet18_Weights, resnet18
 
 
+def select_device(device=None):
+    if device:
+        return torch.device(device)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+
+
 class UpBlock(nn.Module):
     def __init__(self, in_channels, skip_channels):
         super().__init__()

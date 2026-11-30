@@ -1,4 +1,5 @@
 import random
+from itertools import batched
 from pathlib import Path
 
 import torch
@@ -10,6 +11,7 @@ from torchvision.transforms import functional as TF
 
 IMAGENET = ResNet18_Weights.IMAGENET1K_V1.transforms()
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+FOREGROUND = 255
 
 
 def index_files(folder, extensions):
@@ -40,6 +42,8 @@ def find_pairs(split_dir):
 
 def read_mask(path):
     with Image.open(path) as mask:
+        if mask.mode.startswith("I"):
+            return mask.convert("I")  # Сохраняем значения 16-битного PNG без обрезки до 255.
         if mask.mode == "P":
             mask = mask.convert("RGB")
         return mask.getchannel(0).convert("L")
@@ -48,6 +52,11 @@ def read_mask(path):
 def prepare_image(image, size):
     image = image.resize((size, size), Image.Resampling.BILINEAR)
     return TF.normalize(TF.to_tensor(image), IMAGENET.mean, IMAGENET.std)
+
+
+def binary_mask(mask):
+    # Промежуточный оттенок относим к ближайшей метке: 0 или 255.
+    return TF.pil_to_tensor(mask) > FOREGROUND // 2
 
 
 class BirdDataset(Dataset):
@@ -78,12 +87,23 @@ class BirdDataset(Dataset):
                 image = TF.adjust_contrast(image, random.uniform(*bounds))
             mask = mask.resize((self.size, self.size), Image.Resampling.NEAREST)
 
-        # В архиве есть серые значения. Ближе к 255 — птица, ближе к 0 — фон.
-        target = TF.pil_to_tensor(mask) > 127
-        return prepare_image(image, self.size), target
+        return prepare_image(image, self.size), binary_mask(mask)
 
 
 def collate_validation(batch):
     # Оригинальные маски в одном батче могут иметь разные размеры.
     images, masks = zip(*batch)
     return torch.stack(images), masks
+
+
+def image_batches(root, size, batch_size):
+    files = index_files(root, IMAGE_EXTENSIONS)
+    if not files:
+        raise ValueError(f"Нет изображений в {root}")
+    for paths in batched(files.values(), batch_size):
+        images, sizes = [], []
+        for path in paths:
+            with Image.open(path) as image:
+                sizes.append((image.height, image.width))
+                images.append(prepare_image(image.convert("RGB"), size))
+        yield torch.stack(images), paths, sizes

@@ -11,7 +11,7 @@ from torch.utils.data import DataLoader
 
 from dataset import BirdDataset, collate_validation
 from metrics import image_iou, predict_mask
-from model import UNet
+from model import UNet, select_device
 
 
 def bce_dice(logits, target):
@@ -49,32 +49,48 @@ def validate(model, loader, device):
     return iou_sum / len(loader.dataset)
 
 
+def make_loaders(data_root, cfg):
+    train_set = BirdDataset(
+        data_root / "train", cfg["size"], training=True,
+        flip_prob=cfg["flip_prob"], color_jitter=cfg.get("color_jitter", 0.0),
+    )
+    val_set = BirdDataset(data_root / "val", cfg["size"])
+    loader_args = dict(batch_size=cfg["batch_size"], num_workers=cfg["workers"])
+    train_loader = DataLoader(train_set, shuffle=True, **loader_args)
+    val_loader = DataLoader(val_set, collate_fn=collate_validation, **loader_args)
+    return train_loader, val_loader
+
+
+def make_optimizer(model, cfg):
+    decoder_params = [p for name, p in model.named_parameters() if not name.startswith("encoder.")]
+    return torch.optim.AdamW([
+        {"params": model.encoder.parameters(), "lr": cfg["encoder_lr"]},
+        {"params": decoder_params, "lr": cfg["decoder_lr"]},
+    ], weight_decay=cfg["weight_decay"])
+
+
+def save_best(run_dir, model, cfg, epoch, iou):
+    checkpoint = {"model": model.state_dict(), "config": cfg, "epoch": epoch, "val_iou": iou}
+    tmp = run_dir / "best.pt.tmp"
+    torch.save(checkpoint, tmp)
+    tmp.replace(run_dir / "best.pt")
+
+
 def train(cfg, data_root, run_dir, device):
     torch.manual_seed(cfg["seed"])
     random.seed(cfg["seed"])
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
 
-    train_set = BirdDataset(data_root / "train", cfg["size"], training=True,
-                            flip_prob=cfg["flip_prob"], color_jitter=cfg.get("color_jitter", 0.0))
-    val_set = BirdDataset(data_root / "val", cfg["size"])
-    loader_args = dict(batch_size=cfg["batch_size"], num_workers=cfg["workers"])
-    train_loader = DataLoader(train_set, shuffle=True, **loader_args)
-    val_loader = DataLoader(val_set, collate_fn=collate_validation, **loader_args)
-
+    train_loader, val_loader = make_loaders(data_root, cfg)
     model = UNet(pretrained=cfg["pretrained"]).to(device)
+    optimizer = make_optimizer(model, cfg)
     losses = {"bce": F.binary_cross_entropy_with_logits, "bce_dice": bce_dice}
     criterion = losses[cfg.get("loss", "bce")]
-    decoder_params = [p for name, p in model.named_parameters() if not name.startswith("encoder.")]
-    optimizer = torch.optim.AdamW([
-        {"params": model.encoder.parameters(), "lr": cfg["encoder_lr"]},
-        {"params": decoder_params, "lr": cfg["decoder_lr"]},
-    ], weight_decay=cfg["weight_decay"])
-
     run_dir.mkdir(parents=True)
     (run_dir / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-    print(f"{run_dir} | {device} | train={len(train_set)} val={len(val_set)}", flush=True)
-    best_iou = -1.0
+    print(f"{run_dir} | {device} | train={len(train_loader.dataset)} val={len(val_loader.dataset)}", flush=True)
+    best_iou = -float("inf")
     with (run_dir / "history.csv").open("w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["epoch", "train_loss", "val_iou"])
@@ -83,10 +99,7 @@ def train(cfg, data_root, run_dir, device):
             iou = validate(model, val_loader, device)
             if iou > best_iou:
                 best_iou = iou
-                checkpoint = {"model": model.state_dict(), "config": cfg, "epoch": epoch, "val_iou": iou}
-                tmp = run_dir / "best.pt.tmp"
-                torch.save(checkpoint, tmp)
-                tmp.replace(run_dir / "best.pt")
+                save_best(run_dir, model, cfg, epoch, iou)
             writer.writerow([epoch, loss, iou])
             f.flush()
             print(f"epoch={epoch} loss={loss:.4f} val_iou={iou:.4f}", flush=True)
@@ -100,14 +113,9 @@ def main():
     parser.add_argument("--device", choices=["cpu", "cuda", "mps"])
     args = parser.parse_args()
 
-    device = args.device
-    if device is None:
-        device = "mps" if torch.backends.mps.is_available() else "cpu"
-        if torch.cuda.is_available():
-            device = "cuda"
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    train(cfg, args.data_root, args.runs_dir / f"{args.config.stem}-{stamp}", device)
+    train(cfg, args.data_root, args.runs_dir / f"{args.config.stem}-{stamp}", select_device(args.device))
 
 
 if __name__ == "__main__":

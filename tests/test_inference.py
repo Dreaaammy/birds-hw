@@ -11,6 +11,18 @@ from predict import predict
 
 
 class InferenceTest(unittest.TestCase):
+    def test_existing_output_with_unrelated_mask(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            photos, masks = root / "images", root / "predictions"
+            photos.mkdir()
+            masks.mkdir()
+            Image.new("L", (1, 1)).save(photos / "new.png")
+            Image.new("L", (1, 1)).save(masks / "old.png")
+            with self.assertRaisesRegex(ValueError, "другого набора"):
+                predict(root / "unused.pt", photos, masks, torch.device("cpu"))
+            self.assertEqual([p.name for p in masks.iterdir()], ["old.png"])
+
     def test_folder_without_masks_and_saved_iou(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -38,6 +50,9 @@ class InferenceTest(unittest.TestCase):
                     self.assertEqual(mask.getextrema(), (255, 255))
                 (gt / rel).parent.mkdir(parents=True)
                 Image.new("L", size, 255 if i == 0 else 0).save(gt / rel)
+            self.assertEqual(evaluate(output, gt), (2, 0.5))
+            with self.assertRaisesRegex(ValueError, "разметки gt"):
+                predict(weights, images, gt, torch.device("cpu"))
             self.assertEqual(evaluate(output, gt), (2, 0.5))
 
             Image.new("L", (11, 7), 1).save(output / "a/bird.1.png")
